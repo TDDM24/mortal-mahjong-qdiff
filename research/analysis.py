@@ -62,6 +62,19 @@ def corr_table(df, y, xs):
 
 
 
+def holm(ps):
+    """Holm–Bonferroni 校正后的 p（保持输入顺序）。"""
+    ps = list(ps)
+    m = len(ps)
+    order = sorted(range(m), key=lambda i: ps[i])
+    adj = [0.0] * m
+    run = 0.0
+    for k, i in enumerate(order):
+        run = max(run, min(1.0, (m - k) * ps[i]))
+        adj[i] = run
+    return adj
+
+
 def _betacf(a, b, x):
     """连分式（Numerical Recipes betacf），不装 scipy 也能算不完全 beta。"""
     tiny = 1e-30
@@ -220,11 +233,21 @@ def main():
         return 2
     say("## 1. 单变量相关（因变量 = 单场得点，即素点 + ウマオカ；不是天凤段位点）")
     say()
-    say("| 指标 | n | r | 95% CI | p |")
-    say("|---|---|---|---|---|")
+    say("| 指标 | n | r | 95% CI | p | Holm 校正 p |")
+    say("|---|---|---|---|---|---|")
     ct = corr_table(d, y, xs)
+    # 多重比较：表里一次检验了多个 Q 差类指标，只报原始 p 会高估证据强度。
+    # Holm 只对 Q 差类指标做（oppR 是协变量，不在「哪个指标有效」这组问题里）。
+    qmask = ct["var"] != "oppR"
+    ct["p_holm"] = float("nan")
+    ct.loc[qmask, "p_holm"] = holm(ct.loc[qmask, "p"].tolist())
     for _, row in ct.iterrows():
-        say(f"| {row['var']} | {row['n']} | {row['r']:+.2f} | [{row['lo']:+.2f}, {row['hi']:+.2f}] | {fmt_p(row['p'])} |")
+        ph = "—" if row["var"] == "oppR" else fmt_p(row["p_holm"])
+        say(f"| {row['var']} | {row['n']} | {row['r']:+.2f} | [{row['lo']:+.2f}, {row['hi']:+.2f}] | {fmt_p(row['p'])} | {ph} |")
+    say()
+    say(f"注：Holm 校正针对表中 {int(qmask.sum())} 个 Q 差类指标。"
+        "另外，「严重失误」的阈值 1.0 是在同一位玩家的数据上从 6 个候选里选出的"
+        "（见 `archive/严重失误阈值与梯度_分析.md`），本表对它而言是探索性结果，不是确认性检验。")
     say()
 
     # 2) 回归
@@ -245,6 +268,11 @@ def main():
         if "和了率%" in d.columns and "放铳率%" in d.columns:
             models.append(("M6 严重失误 + 和了率 + 放铳率",
                            ["严重失误", "和了率%", "放铳率%"]))
+        # 暴露量：被立直 / 隐形听牌威胁的次数多，可能既多出大错、又多丢分。
+        # 控制它之后严重失误仍在，才能排除「严重失误只是在数危险局面」。
+        if "立直威胁次数" in d.columns and "隐形威胁次数" in d.columns:
+            models.append(("M7 严重失误 + 被立直次数 + 隐形威胁次数（暴露量）",
+                           ["严重失误", "立直威胁次数", "隐形威胁次数"]))
         for label, cols in models:
             sub = d.dropna(subset=[y] + cols)
             if len(sub) < 10:
@@ -260,6 +288,9 @@ def main():
                 z = res["b"][i + 1] * sub[c].std() / sub[y].std()
                 say(f"| {c} | {res['b'][i+1]:+.2f} | {res['se'][i+1]:.2f} | {fmt_p(res['p'][i+1])} | {z:+.2f} |")
             say()
+        say("注：M6 里的和了率 / 放铳率本身是结果的一部分（中介变量），控制它们后严重失误归零，"
+            "说明它主要通过「少放铳、多和了」起作用，而不是说它没用；不要把 M6 读成「被解释掉了」。")
+        say()
 
     # 2b) 牌效的效应区间。口径必须跟 M4 一致：每 100 次该类决策，不能混用原始和
     cols2b = ["每100次牌效决策", "每100次防守决策", "严重失误", "oppR"]
@@ -279,32 +310,35 @@ def main():
                 "不要和「牌效」原始和（合计失分的分量）混用。")
             say()
 
-    # 2c) 信度：相邻两场配对 + Spearman–Brown 折算到 20 场
-    say("## 2c. 信度（相邻两场配对，Spearman–Brown 折算到 20 场）")
+    # 2c) 人内波动。
+    # 旧版这里用「相邻两场配对 + Spearman–Brown」算「信度」，那是错的：
+    # 信度 = 人间方差 / (人间方差 + 人内方差 / k)，单人数据里没有「人间」，
+    # 相邻场相关只反映状态漂移（同一天手感、桌型），不能用来定每人要打几场。
+    # 单人数据真正能可靠给出的是人内 sd；人间 sd 要等多人数据实测。
+    say("## 2c. 人内波动（每场 sd）与所需场数")
     say()
-    say("| 指标 | 相邻两场 r | 折算到 20 场 |")
-    say("|---|---|---|")
-    for c in ["合计失分", "严重失误", "每100次牌效决策", "每100次防守决策"]:
+    say("信度 rel(k) = σ²人间 / (σ²人间 + σ²人内 / k)。单人数据只能估计 σ人内；"
+        "下表最后一列是「要让 20 场平均达到 rel=0.8，人与人之间的 sd 至少要有多大」。"
+        "多人数据到位后，实测的人间 sd 若小于这个数，20 场就不够。")
+    say()
+    say("| 指标 | 均值 | 人内 sd（每场） | 20 场 rel=0.8 所需人间 sd |")
+    say("|---|---|---|---|")
+    for c in ["合计失分", "严重失误", "每100次牌效决策", "每100次防守决策", "压力分数(合并)"]:
         if c not in d.columns:
             continue
-        v = d.sort_values("日期")[c].dropna().values
+        v = d[c].dropna().astype(float)
         if len(v) < 8:
             continue
-        a, b = v[0::2], v[1::2]
-        k = min(len(a), len(b))
-        if k < 4 or np.std(a[:k]) == 0 or np.std(b[:k]) == 0:
-            continue
-        r = float(np.corrcoef(a[:k], b[:k])[0, 1])
-        r20 = 20 * r / (1 + 19 * r) if r > 0 else float("nan")
-        say(f"| {c} | {r:+.2f} | {r20:.2f} |")
-    say()
-    say("注：配对方式是按日期排序后取奇/偶位置，样本少、误差大；它的作用是让 r₂₀ 这个数字可复现，"
-        "不是精确估计。")
+        sw = float(v.std(ddof=1))
+        need_sb = sw * sqrt(0.8 / 0.2 / 20)
+        say(f"| {c} | {v.mean():.2f} | {sw:.2f} | ≥ {need_sb:.2f} |")
     say()
 
     # 3) 分桌型
     if "卓" in d.columns:
         say("## 3. 分桌型")
+        say()
+        say("各桌型内，各指标与得点的相关 r：")
         say()
         say("| 桌型 | n | 合计失分 | 每100次防守 | 严重失误 | 每100次牌效 |")
         say("|---|---|---|---|---|---|")
