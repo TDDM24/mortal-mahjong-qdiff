@@ -11,7 +11,7 @@
 [![Windows](https://img.shields.io/badge/Windows-zip-0078D4)](../../releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[下载](../../releases) · [三步上手](#三步上手) · [指标与证据等级](#你会看到什么) · [参与研究](#参与研究-) · [研究细节](research/README.md)
+[下载](../../releases) · [三步上手](#三步上手) · [指标与证据等级](#你会看到什么) · [**参与研究 · 填问卷**](https://wj.qq.com/s2/28924176/j3be/) · [研究细节](research/README.md)
 
 <img src="docs/images/record.png" width="230"> <img src="docs/images/list.png" width="230"> <img src="docs/images/detail.png" width="230">
 
@@ -89,7 +89,7 @@ Mortal 会告诉你**每一手**哪里打得不好。但打了 50 场之后，�
 - **你会得到**：一份个人报告——你的指标要多少场才稳定、和同段位比在哪、最常见的几类大错
 - **隐私**：只存玩家 id 和报告数据，不存姓名；只按段位汇总发表；可随时要求删除
 
-问卷正在准备，想先报名可以在 [Issues](../../issues) 留言。
+👉 **[填写问卷](https://wj.qq.com/s2/28924176/j3be/)**（腾讯问卷）。有问题可以在 [Issues](../../issues) 留言。
 
 ## 开发者
 
