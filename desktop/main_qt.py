@@ -11,20 +11,37 @@ import traceback
 # 打包成 --windowed 时 sys.stdout 是 None，print 会炸。
 # 直接丢进日志文件，别用 StringIO（那样每行都攒在内存里）
 if sys.stdout is None or sys.stderr is None:
+    import threading as _threading
+
     class _LogStream:
+        """windowed 模式下代替 stdout/stderr，把内容写进日志文件。
+
+        注意：不能再往 root logger 写的同时让 root 上还挂着 StreamHandler
+        （那个 handler 默认写 sys.stderr，也就是又回到这里），否则无限递归。
+        core.setup_logging() 会检查本类的标记来决定是否加 StreamHandler。
+        """
+        _log_stream = True
+        _local = _threading.local()
+
         def __init__(self, level):
             self.level, self._buf = level, ''
 
         def write(self, s):
-            self._buf += s
-            while '\n' in self._buf:
-                line, self._buf = self._buf.split('\n', 1)
-                if line.strip():
-                    try:
-                        import logging
-                        logging.getLogger('stdout').log(self.level, line)
-                    except Exception:
-                        pass
+            if getattr(self._local, 'busy', False):     # 防重入：正在写日志时再进来直接丢
+                return
+            self._local.busy = True
+            try:
+                self._buf += s
+                while '\n' in self._buf:
+                    line, self._buf = self._buf.split('\n', 1)
+                    if line.strip():
+                        try:
+                            import logging
+                            logging.getLogger('stdout').log(self.level, line)
+                        except Exception:
+                            pass
+            finally:
+                self._local.busy = False
 
         def flush(self):
             pass
@@ -34,11 +51,20 @@ if sys.stdout is None or sys.stderr is None:
     if sys.stderr is None:
         sys.stderr = _LogStream(40)
 
-# 让打包后的 exe 也能正常跑 QtWebEngine：没有这些，内嵌网页会是空白
-os.environ.setdefault('QT_OPENGL', 'software')
+# QtWebEngine 启动参数。
+# 注意：--disable-gpu 会连 WebGL 一起关掉，而 hCaptcha（mjai 提交时的人机验证）
+# 依赖 WebGL/canvas 指纹，关掉后验证码会一直循环过不去。所以默认不再禁用 GPU。
+# 个别机器上内嵌网页白屏时，设环境变量 MAHJONG_SOFTWARE_GL=1 再启动，退回软件渲染。
+_SOFTWARE_GL = os.environ.get('MAHJONG_SOFTWARE_GL') == '1'
+if _SOFTWARE_GL:
+    os.environ.setdefault('QT_OPENGL', 'software')
+    os.environ.setdefault('QTWEBENGINE_CHROMIUM_FLAGS',
+                          '--no-sandbox --disable-gpu --disable-gpu-compositing')
+else:
+    if os.environ.get('QT_OPENGL') == 'software':
+        os.environ.pop('QT_OPENGL', None)
+    os.environ.setdefault('QTWEBENGINE_CHROMIUM_FLAGS', '--no-sandbox')
 os.environ.setdefault('QTWEBENGINE_DISABLE_SANDBOX', '1')
-os.environ.setdefault('QTWEBENGINE_CHROMIUM_FLAGS',
-                      '--no-sandbox --disable-gpu --disable-gpu-compositing')
 
 # 打包后 QtWebEngine 的资源/本地化文件在 _internal/PySide6 下，显式指给它，
 # 否则内嵌网页会白屏
@@ -1152,7 +1178,6 @@ class MainWindow(QMainWindow):
         self.profile = QWebEngineProfile('mahjong', self)
         self.profile.setPersistentStoragePath(os.path.join(core.HERE, 'webview'))
         self.profile.setCachePath(os.path.join(core.HERE, 'webview', 'cache'))
-        self.profile.setHttpUserAgent(UA)
         self.profile.setPersistentCookiesPolicy(QWebEngineProfile.ForcePersistentCookies)
 
         self.apply_theme()

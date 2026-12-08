@@ -35,7 +35,7 @@ if not exist ".venv\Scripts\python.exe" (
 if errorlevel 1 ( echo 依赖安装失败 & pause & exit /b 1 )
 
 echo == 3/6 跑自检（五项指标必须和 golden 一致）==
-.venv\Scripts\python.exe -c "import json,mr;s=mr.summary(mr.analyze(json.load(open('reports/0b0d6c2336b144eb.json',encoding='utf-8'))));print('   合计失分 %.4f 严重失误 %.4f' % (s['loss'], s['severe']))"
+.venv\Scripts\python.exe -c "import json,mr;s=mr.summary(mr.analyze(json.load(open('reports/0b0d6c2336b144eb.json',encoding='utf-8'))));print('   合计失分', round(s['loss'],4), '严重失误', round(s['severe'],4))"
 if errorlevel 1 ( echo 自检失败，先别打包 & pause & exit /b 1 )
 
 echo == 4/6 生成图标 ==
@@ -49,7 +49,7 @@ if exist "build" rmdir /s /q build
 if exist "dist" rmdir /s /q dist
 set "ICON="
 if exist "mahjong.ico" set "ICON=--icon mahjong.ico"
-.venv\Scripts\pyinstaller.exe --noconfirm --clean --windowed --name "麻将记录" %ICON% --add-data "icons;icons" --hidden-import openpyxl main_qt.py
+.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --windowed --name "麻将记录" %ICON% --add-data "icons;icons" --hidden-import openpyxl main_qt.py
 if errorlevel 1 ( echo 打包失败 & pause & exit /b 1 )
 
 echo == 6/6 打 zip ==

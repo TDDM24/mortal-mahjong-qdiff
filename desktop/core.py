@@ -17,7 +17,7 @@ IS_WIN = os.name == 'nt'
 FROZEN = bool(getattr(sys, 'frozen', False))
 
 MODE = 'self'
-VERSION = 'v1.0.0'   # 2026-11-28 第二轮审计修复
+VERSION = 'v1.0.1'    # 2026-12-07 修人机验证 + 日志递归
 HON = {'E': '东', 'S': '南', 'W': '西', 'N': '北', 'P': '白', 'F': '發', 'C': '中'}
 DEFAULT_LINES = [('合计失分', 10, 7), ('每100次牌效决策', 13, 8), ('每100次防守决策', 14, 10),
                  ('压力分数', 16, 11), ('严重失误', 2.3, 1.0)]
@@ -93,12 +93,15 @@ def setup_logging():
             root.addHandler(fh)
         except Exception:
             pass
-        try:
-            sh = logging.StreamHandler()
-            sh.setFormatter(fmt)
-            root.addHandler(sh)
-        except Exception:
-            pass
+        # windowed 模式下 sys.stderr 已被换成写日志的流；此时再加 StreamHandler
+        # 会形成「日志 → stderr → 日志」的无限递归，必须跳过。
+        if not getattr(sys.stderr, '_log_stream', False):
+            try:
+                sh = logging.StreamHandler()
+                sh.setFormatter(fmt)
+                root.addHandler(sh)
+            except Exception:
+                pass
     return path
 
 
